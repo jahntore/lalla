@@ -104,7 +104,24 @@ function M.draw(p)
     love.graphics.rectangle("fill", 0, ph / 3 - hangK * 2, pw, bodyH, 6, 6)
 
     -- Head (lift a bit in air)
-    love.graphics.rectangle("fill", -pw * 0.6, 0 - hangK * 2, pw * 0.8, ph * 0.6, 4, 4)
+    local headX = -pw * 0.6
+    local headY = 0 - hangK * 2
+    local headW = pw * 0.8
+    local headH = ph * 0.6
+    love.graphics.rectangle("fill", headX, headY, headW, headH, 4, 4)
+
+    -- Snoot / muzzle
+    local muzzleW = pw * 0.35
+    local muzzleH = ph * 0.24
+    local muzzleX = headX - muzzleW * 0.85
+    local muzzleY = headY + headH * 0.50 - muzzleH * 0.5
+    love.graphics.setColor(0.62, 0.47, 0.30)
+    love.graphics.rectangle("fill", muzzleX, muzzleY, muzzleW, muzzleH, 3, 3)
+    -- Nose
+    love.graphics.setColor(0, 0, 0)
+    love.graphics.circle("fill", muzzleX + muzzleW * 0.08, muzzleY + muzzleH * 0.5, pw * 0.05)
+    -- Restore head/body color for following parts (ears will override next)
+    love.graphics.setColor(0.55, 0.40, 0.25)
 
     -- Ears (animated)
     love.graphics.setColor(earCol)
