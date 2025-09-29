@@ -1,0 +1,264 @@
+local anim = require("player_anim")
+
+-- main.lua
+-- A tiny 2D platformer for teaching LÖVE (Love2D) basics
+-- No assets required: everything is drawn with rectangles
+-- Controls: Left/Right to move, Z or Space to jump, R to restart, Esc to quit
+
+local world = {}
+local player = {}
+local camera = { x = 0, y = 0 }
+
+local GRAVITY = 1400
+local MOVE_SPEED = 240
+local JUMP_SPEED = 520
+
+local function newLevel()
+    world.platforms = {
+        { x = -200, y = 300, w = 600, h = 40 },
+        { x = 420,  y = 260, w = 120, h = 30 },
+        { x = 620,  y = 220, w = 120, h = 30 },
+        { x = 850,  y = 180, w = 160, h = 30 },
+        { x = 1150, y = 140, w = 160, h = 30 },
+        { x = 1400, y = 320, w = 300, h = 40 },
+    }
+
+    world.spawn     = { x = 0, y = 0 }
+    world.goal      = { x = 1500, y = 280, w = 24, h = 40 }
+
+    player          = {
+        x = world.spawn.x,
+        y = world.spawn.y,
+        w = 26,
+        h = 34,
+        vx = 0,
+        vy = 0,
+        onGround = false,
+        coyoteTime = 0, -- small grace window after leaving a ledge
+        jumpBuffer = 0, -- small buffer to capture early jump press
+    }
+end
+
+-- Axis-aligned bounding box collision check
+local function aabb(ax, ay, aw, ah, bx, by, bw, bh)
+    return ax < bx + bw and ax + aw > bx and ay < by + bh and ay + ah > by
+end
+
+-- Resolve collisions along one axis (swept-separable resolution)
+local function resolveAxis(px, py, pw, ph, dx, dy)
+    local nx, ny = px + dx, py + dy
+    local hitX, hitY = false, false
+
+    -- First resolve X
+    if dx ~= 0 then
+        for _, p in ipairs(world.platforms) do
+            if aabb(nx, py, pw, ph, p.x, p.y, p.w, p.h) then
+                if dx > 0 then nx = p.x - pw else nx = p.x + p.w end
+                hitX = true
+            end
+        end
+    end
+
+    -- Then resolve Y
+    if dy ~= 0 then
+        for _, p in ipairs(world.platforms) do
+            if aabb(nx, ny, pw, ph, p.x, p.y, p.w, p.h) then
+                if dy > 0 then
+                    ny = p.y - ph
+                    hitY = "down"
+                else
+                    ny = p.y + p.h
+                    hitY = "up"
+                end
+            end
+        end
+    end
+
+    return nx, ny, hitX, hitY
+end
+
+function love.load()
+    love.window.setTitle("Tiny LÖVE Platformer")
+    love.graphics.setBackgroundColor(0.10, 0.11, 0.14)
+    -- load and play background music
+    bgm = love.audio.newSource("Lalla the Street Fox.mp3", "stream")
+    bgm:setLooping(true)
+    bgm:setVolume(0.6) -- adjust volume (0.0–1.0)
+    bgm:play()
+    newLevel()
+end
+
+function love.update(dt)
+    -- Input
+    local left  = love.keyboard.isDown("left") or love.keyboard.isDown("a")
+    local right = love.keyboard.isDown("right") or love.keyboard.isDown("d")
+
+    player.vx   = 0
+    if left then player.vx = player.vx - MOVE_SPEED end
+    if right then player.vx = player.vx + MOVE_SPEED end
+
+    -- Timers for coyote time & jump buffer
+    player.coyoteTime = math.max(0, player.coyoteTime - dt)
+    player.jumpBuffer = math.max(0, player.jumpBuffer - dt)
+
+    -- Apply gravity
+    player.vy = player.vy + GRAVITY * dt
+
+    -- Movement & collision
+    local nx, ny, hitX, hitY = resolveAxis(player.x, player.y, player.w, player.h, player.vx * dt, player.vy * dt)
+
+    player.x, player.y = nx, ny
+
+    if hitX then player.vx = 0 end
+
+    -- Ground detection & coyote time refresh
+    if hitY == "down" then
+        player.vy = 0
+        player.onGround = true
+        player.coyoteTime = 0.08
+    elseif hitY == "up" then
+        -- bumped head
+        if player.vy < 0 then player.vy = 0 end
+        player.onGround = false
+    else
+        player.onGround = false
+    end
+
+    -- Execute buffered jump if possible
+    if player.jumpBuffer > 0 and (player.onGround or player.coyoteTime > 0) then
+        player.vy = -JUMP_SPEED
+        player.onGround = false
+        player.coyoteTime = 0
+        player.jumpBuffer = 0
+    end
+
+    -- Goal check
+    local g = world.goal
+    if aabb(player.x, player.y, player.w, player.h, g.x, g.y, g.w, g.h) then
+        love.window.setTitle("You reached the goal! Press R to restart.")
+    end
+
+    -- Camera follows player with slight lag
+    local targetX = player.x + player.w / 2 - love.graphics.getWidth() / 2
+    local targetY = player.y + player.h / 2 - love.graphics.getHeight() / 2
+    camera.x = camera.x + (targetX - camera.x) * math.min(1, dt * 6)
+    camera.y = camera.y + (targetY - camera.y) * math.min(1, dt * 6)
+end
+
+function love.keypressed(key)
+    if key == "space" or key == "z" or key == "up" or key == "w" then
+        -- buffer the jump for a short time to improve feel
+        player.jumpBuffer = 0.12
+    elseif key == "r" then
+        newLevel()
+    elseif key == "escape" then
+        love.event.quit()
+    end
+end
+
+-- === Background helpers ===
+local function drawSkyGradient()
+    local w, h = love.graphics.getWidth(), love.graphics.getHeight()
+    local r1, g1, b1 = 0.12, 0.14, 0.28 -- top color
+    local r2, g2, b2 = 0.60, 0.78, 0.98 -- horizon color
+    local steps = 80
+    for i = 0, steps do
+        local t = i / steps
+        local r = r1 + (r2 - r1) * t
+        local g = g1 + (g2 - g1) * t
+        local b = b1 + (b2 - b1) * t
+        love.graphics.setColor(r, g, b)
+        local y = math.floor(t * h)
+        love.graphics.rectangle("fill", 0, y, w, math.ceil(h / steps) + 1)
+    end
+end
+
+-- Simple sine-wave hills that parallax with camera.x
+local function drawHills(baseY, amplitude, wavelength, scrollFactor, color)
+    local w, h = love.graphics.getWidth(), love.graphics.getHeight()
+    local points = {}
+    for x = -200, w + 200, 12 do
+        local worldX = x + camera.x * scrollFactor
+        local y = baseY + math.sin(worldX / wavelength) * amplitude
+        table.insert(points, x)
+        table.insert(points, y)
+    end
+    -- close polygon to bottom of screen
+    table.insert(points, w + 200); table.insert(points, h)
+    table.insert(points, -200); table.insert(points, h)
+    love.graphics.setColor(color[1], color[2], color[3])
+    love.graphics.polygon("fill", points)
+end
+
+function love.draw()
+    -- Sky & distant background (screen-space, no camera translate)
+    drawSkyGradient()
+    -- Far and mid hills with different parallax factors (smaller = farther)
+    drawHills(260, 18, 220, 0.20, { 0.20, 0.28, 0.38 })
+    drawHills(300, 28, 180, 0.45, { 0.16, 0.22, 0.30 })
+
+    love.graphics.push()
+    love.graphics.translate(-math.floor(camera.x), -math.floor(camera.y))
+
+    -- Platforms
+    love.graphics.setColor(0.30, 0.75, 0.55)
+    for _, p in ipairs(world.platforms) do
+        love.graphics.rectangle("fill", p.x, p.y, p.w, p.h, 6, 6)
+    end
+
+    -- Goal (a tiny flag)
+    love.graphics.setColor(0.95, 0.80, 0.20)
+    local g = world.goal
+    love.graphics.rectangle("fill", g.x, g.y, g.w, g.h, 4, 4)
+    love.graphics.setColor(0.95, 0.30, 0.30)
+    love.graphics.polygon("fill", g.x + g.w, g.y, g.x + g.w + 14, g.y + 6, g.x + g.w, g.y + 12)
+
+    local px, py, pw, ph = player.x, player.y, player.w, player.h
+    -- Body
+    love.graphics.setColor(0.55, 0.40, 0.25) -- brown
+    love.graphics.rectangle("fill", px, py + ph / 3, pw, ph * 2 / 3, 6, 6)
+
+    -- Head
+    love.graphics.rectangle("fill", px - pw * 0.6, py, pw * 0.8, ph * 0.6, 4, 4)
+
+    -- Ears
+    love.graphics.setColor(0.45, 0.30, 0.15)
+    love.graphics.rectangle("fill", px - pw * 0.6, py - ph * 0.3, pw * 0.25, ph * 0.3, 2, 2)
+    love.graphics.rectangle("fill", px - pw * 0.3, py - ph * 0.3, pw * 0.25, ph * 0.3, 2, 2)
+
+    -- Legs
+    love.graphics.setColor(0.35, 0.22, 0.10)
+    love.graphics.rectangle("fill", px + pw * 0.1, py + ph * 0.8, pw * 0.2, ph * 0.2)
+    love.graphics.rectangle("fill", px + pw * 0.5, py + ph * 0.8, pw * 0.2, ph * 0.2)
+
+    -- Tail
+    love.graphics.setColor(0.55, 0.40, 0.25)
+    love.graphics.rectangle("fill", px + pw * 0.9, py + ph * 0.4, pw * 0.3, ph * 0.15, 2, 2)
+
+    -- Eyes
+    love.graphics.setColor(1, 1, 1)
+    love.graphics.circle("fill", px - pw * 0.4, py + ph * 0.2, pw * 0.1)
+    love.graphics.setColor(0, 0, 0)
+    love.graphics.circle("fill", px - pw * 0.4, py + ph * 0.2, pw * 0.05)
+
+    -- HUD (drawn in world space for simplicity)
+    love.graphics.setColor(1, 1, 1)
+    love.graphics.print("Tiny LÖVE Platformer — Left/Right to move, Space/Z to jump, R to restart", camera.x + 12,
+        camera.y + 12)
+
+    love.graphics.pop()
+
+    -- Edge vignette to make it feel nicer
+    love.graphics.setColor(0, 0, 0, 0.25)
+    local w, h = love.graphics.getWidth(), love.graphics.getHeight()
+    love.graphics.rectangle("fill", 0, 0, w, 8)
+    love.graphics.rectangle("fill", 0, h - 8, w, 8)
+    love.graphics.rectangle("fill", 0, 0, 8, h)
+    love.graphics.rectangle("fill", w - 8, 0, 8, h)
+end
+
+-- Teaching notes / tweakables (change and hot-reload with Ctrl+R in some editors)
+-- MOVE_SPEED, JUMP_SPEED, and GRAVITY are at the top.
+-- Add platforms by pushing more rectangles into world.platforms in newLevel().
+-- Try adding friction or acceleration instead of setting vx directly.
+-- Extend: collectibles, enemies, ladders, moving platforms, slopes, or a tilemap.
