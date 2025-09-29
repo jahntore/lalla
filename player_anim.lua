@@ -81,7 +81,7 @@ function M.draw(p)
     local hangK = 0
     if not p.onGround then
         local t = p.jumpT / JUMP_HANG_T -- 0..1
-        hangK = 1 - (1 - t) * (1 - t)   -- ease out
+        hangK = 1 - (1 - t) * (1 - t) -- ease out
     end
 
     -- Base offsets
@@ -90,7 +90,7 @@ function M.draw(p)
     love.graphics.push()
     -- Flip around player's center-left so body stays aligned to collision box
     love.graphics.translate(px + pw / 2, baseY + ph / 2)
-    love.graphics.scale(p.dir, 1)
+    love.graphics.scale(-p.dir, 1)
     love.graphics.translate(-pw / 2, -ph / 2)
 
     -- Colors

@@ -36,6 +36,11 @@ local function newLevel()
         onGround = false,
         coyoteTime = 0, -- small grace window after leaving a ledge
         jumpBuffer = 0, -- small buffer to capture early jump press
+
+        -- animation-related fields
+        dir = 1,   -- 1 = right, -1 = left
+        runT = 0,  -- run cycle timer
+        jumpT = 0, -- time since takeoff (for the deer-like hang)
     }
 end
 
@@ -78,13 +83,15 @@ local function resolveAxis(px, py, pw, ph, dx, dy)
 end
 
 function love.load()
-    love.window.setTitle("Tiny LÖVE Platformer")
+    love.window.setTitle("LALLA")
+    love.window.setMode(1280, 720, { resizable = true })
     love.graphics.setBackgroundColor(0.10, 0.11, 0.14)
     -- load and play background music
     bgm = love.audio.newSource("Lalla the Street Fox.mp3", "stream")
     bgm:setLooping(true)
     bgm:setVolume(0.6) -- adjust volume (0.0–1.0)
     bgm:play()
+    anim.load()
     newLevel()
 end
 
@@ -132,10 +139,11 @@ function love.update(dt)
         player.jumpBuffer = 0
     end
 
+    anim.update(player, dt)
     -- Goal check
     local g = world.goal
     if aabb(player.x, player.y, player.w, player.h, g.x, g.y, g.w, g.h) then
-        love.window.setTitle("You reached the goal! Press R to restart.")
+        love.window.setTitle("Lalla vant! Press R to restart.")
     end
 
     -- Camera follows player with slight lag
@@ -213,37 +221,12 @@ function love.draw()
     love.graphics.setColor(0.95, 0.30, 0.30)
     love.graphics.polygon("fill", g.x + g.w, g.y, g.x + g.w + 14, g.y + 6, g.x + g.w, g.y + 12)
 
-    local px, py, pw, ph = player.x, player.y, player.w, player.h
-    -- Body
-    love.graphics.setColor(0.55, 0.40, 0.25) -- brown
-    love.graphics.rectangle("fill", px, py + ph / 3, pw, ph * 2 / 3, 6, 6)
-
-    -- Head
-    love.graphics.rectangle("fill", px - pw * 0.6, py, pw * 0.8, ph * 0.6, 4, 4)
-
-    -- Ears
-    love.graphics.setColor(0.45, 0.30, 0.15)
-    love.graphics.rectangle("fill", px - pw * 0.6, py - ph * 0.3, pw * 0.25, ph * 0.3, 2, 2)
-    love.graphics.rectangle("fill", px - pw * 0.3, py - ph * 0.3, pw * 0.25, ph * 0.3, 2, 2)
-
-    -- Legs
-    love.graphics.setColor(0.35, 0.22, 0.10)
-    love.graphics.rectangle("fill", px + pw * 0.1, py + ph * 0.8, pw * 0.2, ph * 0.2)
-    love.graphics.rectangle("fill", px + pw * 0.5, py + ph * 0.8, pw * 0.2, ph * 0.2)
-
-    -- Tail
-    love.graphics.setColor(0.55, 0.40, 0.25)
-    love.graphics.rectangle("fill", px + pw * 0.9, py + ph * 0.4, pw * 0.3, ph * 0.15, 2, 2)
-
-    -- Eyes
-    love.graphics.setColor(1, 1, 1)
-    love.graphics.circle("fill", px - pw * 0.4, py + ph * 0.2, pw * 0.1)
-    love.graphics.setColor(0, 0, 0)
-    love.graphics.circle("fill", px - pw * 0.4, py + ph * 0.2, pw * 0.05)
+    -- Player (animated dog)
+    anim.draw(player)
 
     -- HUD (drawn in world space for simplicity)
     love.graphics.setColor(1, 1, 1)
-    love.graphics.print("Tiny LÖVE Platformer — Left/Right to move, Space/Z to jump, R to restart", camera.x + 12,
+    love.graphics.print("LALLA — Left/Right to move, Space/Z to jump, R to restart", camera.x + 12,
         camera.y + 12)
 
     love.graphics.pop()
