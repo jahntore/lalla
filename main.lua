@@ -15,16 +15,18 @@ local JUMP_SPEED = 520
 
 local function newLevel()
     world.platforms = {
-        { x = -200, y = 300, w = 600, h = 40 },
+        { x = -200, y = 100, w = 600, h = 40 },
         { x = 420,  y = 260, w = 120, h = 30 },
         { x = 620,  y = 220, w = 120, h = 30 },
         { x = 850,  y = 180, w = 160, h = 30 },
         { x = 1150, y = 140, w = 160, h = 30 },
         { x = 1400, y = 320, w = 300, h = 40 },
+        { x = 1800, y = 420, w = 300, h = 40 },
+        { x = 2000, y = 420, w = 300, h = 40 },
     }
 
     world.spawn     = { x = 0, y = 0 }
-    world.goal      = { x = 1500, y = 280, w = 24, h = 40 }
+    world.goal      = { x = 2500, y = 280, w = 24, h = 40 }
 
     player          = {
         x = world.spawn.x,
@@ -34,8 +36,10 @@ local function newLevel()
         vx = 0,
         vy = 0,
         onGround = false,
-        coyoteTime = 0, -- small grace window after leaving a ledge
-        jumpBuffer = 0, -- small buffer to capture early jump press
+        coyoteTime = 0,   -- small grace window after leaving a ledge
+        jumpBuffer = 0,   -- small buffer to capture early jump press
+        maxAirJumps = 2,  -- 1 = double jump (set to 2 for triple jump, etc.)
+        airJumpsLeft = 0, -- refilled on landing
 
         -- animation-related fields
         dir = 1,   -- 1 = right, -1 = left
@@ -87,7 +91,7 @@ function love.load()
     love.window.setMode(1280, 720, { resizable = true })
     love.graphics.setBackgroundColor(0.10, 0.11, 0.14)
     -- load and play background music
-    bgm = love.audio.newSource("Lalla the Street Fox.mp3", "stream")
+    bgm = love.audio.newSource("Lalla the Street Fox2.mp3", "stream")
     bgm:setLooping(true)
     bgm:setVolume(0.6) -- adjust volume (0.0–1.0)
     bgm:play()
@@ -123,6 +127,7 @@ function love.update(dt)
         player.vy = 0
         player.onGround = true
         player.coyoteTime = 0.08
+        player.airJumpsLeft = player.maxAirJumps -- <- refill here
     elseif hitY == "up" then
         -- bumped head
         if player.vy < 0 then player.vy = 0 end
@@ -131,12 +136,27 @@ function love.update(dt)
         player.onGround = false
     end
 
-    -- Execute buffered jump if possible
-    if player.jumpBuffer > 0 and (player.onGround or player.coyoteTime > 0) then
-        player.vy = -JUMP_SPEED
-        player.onGround = false
-        player.coyoteTime = 0
-        player.jumpBuffer = 0
+    -- Execute buffered jump if possible (ground/coyote or air jump)
+    if player.jumpBuffer > 0 then
+        local didJump = false
+
+        if player.onGround or player.coyoteTime > 0 then
+            -- normal jump from ground/coyote
+            player.vy = -JUMP_SPEED
+            didJump = true
+        elseif player.airJumpsLeft > 0 then
+            -- mid-air jump
+            player.vy = -JUMP_SPEED
+            player.airJumpsLeft = player.airJumpsLeft - 1
+            didJump = true
+        end
+
+        if didJump then
+            player.onGround = false
+            player.coyoteTime = 0
+            player.jumpBuffer = 0
+            player.jumpT = 0 -- keep your jump animation timing consistent
+        end
     end
 
     anim.update(player, dt)
@@ -161,6 +181,16 @@ function love.keypressed(key)
         newLevel()
     elseif key == "escape" then
         love.event.quit()
+    end
+end
+
+function love.mousepressed(x, y, button, istouch, presses)
+    if button == 1 then -- 1 = left mouse button
+        player.jumpBuffer = 0.12
+        print("Left click at: ", x, y)
+    elseif button == 2 then -- 2 = right mouse button
+        print("Right click at: ", x, y)
+        newLevel()
     end
 end
 
