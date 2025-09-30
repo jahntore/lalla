@@ -12,6 +12,54 @@ local camera = { x = 0, y = 0 }
 local GRAVITY = 1400
 local MOVE_SPEED = 240
 local JUMP_SPEED = 520
+local KILL_PLANE_Y = 900 -- fall below this to respawn (tweak to taste)
+
+local deathFade = 0
+
+local function respawn()
+    deathFade = 1.0
+    -- reset player to spawn (or checkpoint)
+    player.x = world.spawn.x
+    player.y = world.spawn.y
+    player.vx, player.vy = 0, 0
+    player.onGround = false
+    player.coyoteTime = 0
+    player.jumpBuffer = 0
+    player.jumpT = 0
+    if player.maxAirJumps then
+        player.airJumpsLeft = player.maxAirJumps
+    end
+
+    -- optional: recentre camera and clear title
+    camera.x, camera.y = 0, 0
+    love.window.setTitle("LALLA")
+
+    -- optional: play a sound if you added SFX earlier
+    if sfx and sfx.land then
+        sfx.land:setPitch(0.8)
+        sfx.land:stop(); sfx.land:play()
+    end
+end
+
+local sfx = {}
+
+local function loadSfx()
+    -- One-shots
+    sfx.jump       = love.audio.newSource("jump.mp3", "static")
+    sfx.doublejump = love.audio.newSource("jump.mp3", "static")
+    sfx.land       = love.audio.newSource("thud.mp3", "static")
+    sfx.land:setVolume(0.2)
+    -- Looping ambience
+    --[[
+    sfx.footsteps  = love.audio.newSource("sfx/footsteps_loop.wav", "static")
+    sfx.footsteps:setLooping(true)
+    sfx.footsteps:setVolume(0) -- we’ll fade it in/out by volume
+    ]]
+    -- optional falling whoosh
+    sfx.fall = love.audio.newSource("jump.mp3", "static")
+    sfx.fall:setLooping(true)
+    sfx.fall:setVolume(0)
+end
 
 local function newLevel()
     world.platforms = {
@@ -36,10 +84,17 @@ local function newLevel()
         vx = 0,
         vy = 0,
         onGround = false,
-        coyoteTime = 0,   -- small grace window after leaving a ledge
-        jumpBuffer = 0,   -- small buffer to capture early jump press
-        maxAirJumps = 2,  -- 1 = double jump (set to 2 for triple jump, etc.)
-        airJumpsLeft = 0, -- refilled on landing
+        coyoteTime = 0,                                   -- small grace window after leaving a ledge
+        jumpBuffer = 0,                                   -- small buffer to capture early jump press
+
+        maxAirJumps = player and player.maxAirJumps or 2, -- keep from earlier answer; default 1
+        airJumpsLeft = 0,
+
+        stepTimer = 0,        -- accumulates time between footstep accents
+        stepInterval = 0.28,  -- base interval at MOVE_SPEED; scales with velocity
+        lastVy = 0,           -- used to detect landings
+        isFootLoopOn = false, -- whether footsteps loop is playing
+        isFallLoopOn = false, -- whether fall whoosh loop is playing
 
         -- animation-related fields
         dir = 1,   -- 1 = right, -1 = left
@@ -95,6 +150,7 @@ function love.load()
     bgm:setLooping(true)
     bgm:setVolume(0.6) -- adjust volume (0.0–1.0)
     bgm:play()
+    loadSfx()
     anim.load()
     newLevel()
 end
@@ -124,12 +180,14 @@ function love.update(dt)
 
     -- Ground detection & coyote time refresh
     if hitY == "down" then
+        if player.lastVy > 180 then
+            sfx.land:stop(); sfx.land:play()
+        end
         player.vy = 0
         player.onGround = true
         player.coyoteTime = 0.08
-        player.airJumpsLeft = player.maxAirJumps -- <- refill here
+        player.airJumpsLeft = player.maxAirJumps
     elseif hitY == "up" then
-        -- bumped head
         if player.vy < 0 then player.vy = 0 end
         player.onGround = false
     else
@@ -139,23 +197,29 @@ function love.update(dt)
     -- Execute buffered jump if possible (ground/coyote or air jump)
     if player.jumpBuffer > 0 then
         local didJump = false
+        local usedAir = false
 
         if player.onGround or player.coyoteTime > 0 then
-            -- normal jump from ground/coyote
             player.vy = -JUMP_SPEED
             didJump = true
-        elseif player.airJumpsLeft > 0 then
-            -- mid-air jump
+        elseif player.airJumpsLeft and player.airJumpsLeft > 0 then
             player.vy = -JUMP_SPEED
             player.airJumpsLeft = player.airJumpsLeft - 1
             didJump = true
+            usedAir = true
         end
 
         if didJump then
             player.onGround = false
             player.coyoteTime = 0
             player.jumpBuffer = 0
-            player.jumpT = 0 -- keep your jump animation timing consistent
+            player.jumpT = 0
+
+            -- SFX: jump vs double jump (with slight pitch variance)
+            local src = usedAir and sfx.doublejump or sfx.jump
+            local p = love.math.random() * 0.08 + 0.96 -- 0.96–1.04
+            src:setPitch(p)
+            src:stop(); src:play()
         end
     end
 
@@ -171,6 +235,14 @@ function love.update(dt)
     local targetY = player.y + player.h / 2 - love.graphics.getHeight() / 2
     camera.x = camera.x + (targetX - camera.x) * math.min(1, dt * 6)
     camera.y = camera.y + (targetY - camera.y) * math.min(1, dt * 6)
+
+    player.lastVy = player.vy
+    if player.y > KILL_PLANE_Y then
+        respawn()
+    end
+    if deathFade > 0 then
+        deathFade = math.max(0, deathFade - dt * 2.0) -- 0.5s fade out
+    end
 end
 
 function love.keypressed(key)
@@ -268,6 +340,10 @@ function love.draw()
     love.graphics.rectangle("fill", 0, h - 8, w, 8)
     love.graphics.rectangle("fill", 0, 0, 8, h)
     love.graphics.rectangle("fill", w - 8, 0, 8, h)
+    if deathFade > 0 then
+        love.graphics.setColor(0, 0, 0, deathFade)
+        love.graphics.rectangle("fill", 0, 0, love.graphics.getWidth(), love.graphics.getHeight())
+    end
 end
 
 -- Teaching notes / tweakables (change and hot-reload with Ctrl+R in some editors)
