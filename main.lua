@@ -56,7 +56,7 @@ local function loadSfx()
     sfx.footsteps:setVolume(0) -- we’ll fade it in/out by volume
     ]]
     -- optional falling whoosh
-    sfx.fall = love.audio.newSource("jump.mp3", "static")
+    sfx.fall = love.audio.newSource("fall.mp3", "static")
     sfx.fall:setLooping(true)
     sfx.fall:setVolume(0)
 end
@@ -156,6 +156,32 @@ function love.load()
 end
 
 function love.update(dt)
+    local fallSpeed = math.max(0, player.vy) -- vy > 0 = falling
+    local whooshThreshold = 1000             -- speed to start fading in
+    local whooshMax = 1200                   -- speed at full intensity
+
+    if player.onGround then
+        -- stop whoosh when landed
+        if player.isFallLoopOn then
+            sfx.fall:stop()
+            player.isFallLoopOn = false
+        end
+    else
+        local t = 0
+        if fallSpeed > whooshThreshold then
+            t = math.min(1, (fallSpeed - whooshThreshold) / (whooshMax - whooshThreshold))
+        end
+
+        if t > 0 and not player.isFallLoopOn then
+            sfx.fall:play()
+            player.isFallLoopOn = true
+        end
+
+        if player.isFallLoopOn then
+            sfx.fall:setVolume(0.15 + 0.35 * t) -- louder the faster you fall
+            sfx.fall:setPitch(0.9 + 0.2 * t)    -- pitch rises with speed
+        end
+    end
     -- Input
     local left  = love.keyboard.isDown("left") or love.keyboard.isDown("a")
     local right = love.keyboard.isDown("right") or love.keyboard.isDown("d")
